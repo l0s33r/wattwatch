@@ -1,3 +1,4 @@
+import os
 import tempfile
 from pathlib import Path
 import unittest
@@ -5,6 +6,7 @@ from wattwatch.sensors import Sensors, nvidia_rows, windows_inventory, DemoSenso
 
 
 class SensorTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Linux sysfs names contain colons, invalid on Windows")
     def test_rapl_top_level_only_and_missing(self):
         with tempfile.TemporaryDirectory() as temp:
             sys=Path(temp);power=sys/"class/powercap";power.mkdir(parents=True)

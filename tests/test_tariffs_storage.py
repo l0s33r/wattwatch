@@ -6,7 +6,7 @@ import json
 import tempfile
 import unittest
 from wattwatch.tariffs import bundled, decode, dump, imported
-from wattwatch.storage import History, atomic_text
+from wattwatch.storage import History, InstanceLock, atomic_text
 from wattwatch.energy import Interval
 
 
@@ -55,3 +55,17 @@ class HistoryTests(unittest.TestCase):
             h.clear();self.assertFalse(h.totals());h.close()
             p=Path(temp)/"new"/"settings.json";atomic_text(p,"{}")
             self.assertEqual(p.read_text(),"{}")
+
+
+class LockTests(unittest.TestCase):
+    def test_advisory_instance_lock(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/"run.lock"
+            lock=InstanceLock(path)
+            try:
+                with self.assertRaises(RuntimeError):
+                    InstanceLock(path)
+            finally:
+                lock.close()
+            again=InstanceLock(path)
+            again.close()

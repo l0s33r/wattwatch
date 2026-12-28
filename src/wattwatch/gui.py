@@ -356,17 +356,15 @@ class Window:
         cols=max(10,(w-80)//10)
         vals=vals[-cols:]
         rows=max(3,(h-50)//13)
-        for x,v in enumerate(vals):
-            px=42+x*10
-            if v is None:
-                self.canvas.create_text(px,h-18,text="·",font=("TkFixedFont",10),fill=MUTED)
-                continue
-            count=max(1,min(rows,int(v/upper*rows)))
-            for y in range(count):
-                self.canvas.create_text(px,h-18-y*13,text="#" if y==count-1 else ":",
-                    font=("TkFixedFont",10),fill=ACCENT if y==count-1 else SUBTLE)
+        # Render one text item per row, not hundreds of individual glyphs.
+        bars=[None if v is None else max(1,min(rows,int(v/upper*rows))) for v in vals]
+        for y in range(rows):
+            glyphs="".join("·" if n is None and y==0 else "#" if n is not None and n==y+1
+                           else ":" if n is not None and n>y+1 else " " for n in bars)
+            self.canvas.create_text(42,h-18-y*13,anchor="w",text=glyphs,font=("TkFixedFont",10),
+                                    fill=ACCENT if "#" in glyphs else MUTED)
         self.canvas.create_text(14,37,anchor="nw",text=f"{upper:.0f} W",font=("TkFixedFont",8),fill=MUTED)
-        self.root.after(150 if self.animate.get() else 500,self._draw)
+        self.root.after(250 if self.animate.get() else 1000,self._draw)
 
     def pause(self):
         self.running=not self.running
