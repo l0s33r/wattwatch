@@ -1,0 +1,100 @@
+name: Test and portable builds
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux-x86_64
+          - os: windows-latest
+            target: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install native display test support
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth python3-tk
+      - run: python -m pip install . pyinstaller==6.17.0
+      - run: python -m unittest discover -s tests -v
+      - name: GUI smoke (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python -m wattwatch --smoke source-smoke.json
+      - name: GUI smoke (Windows)
+        if: runner.os == 'Windows'
+        run: python -m wattwatch --smoke source-smoke.json
+      - name: Freeze desktop application
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name WattWatch --collect-data wattwatch entry.py
+      - name: Frozen GUI smoke (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a dist/WattWatch/WattWatch --smoke frozen-smoke.json
+      - name: Frozen GUI smoke (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          $p = Start-Process -FilePath "dist/WattWatch/WattWatch.exe" -ArgumentList "--smoke","frozen-smoke.json" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Frozen smoke timeout" }
+          if ($p.ExitCode -ne 0) { throw "Frozen smoke failed: $($p.ExitCode)" }
+      - name: Validate both smoke outputs
+        run: python -c "import json; from pathlib import Path; assert all(json.loads(Path(p).read_text())['ok'] for p in ['source-smoke.json','frozen-smoke.json'])"
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        run: |
+          cp LICENSE README.md dist/WattWatch/
+          mkdir -p release
+          tar -czf release/WattWatch-linux-x86_64.tar.gz -C dist WattWatch
+          (cd release && sha256sum WattWatch-linux-x86_64.tar.gz > WattWatch-linux-x86_64.sha256)
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        run: |
+          Copy-Item LICENSE,README.md dist/WattWatch/
+          New-Item -ItemType Directory release
+          Compress-Archive -Path dist/WattWatch -DestinationPath release/WattWatch-windows-x86_64.zip
+          $file = 'WattWatch-windows-x86_64.zip'
+          $hash = (Get-FileHash ("release/" + $file) -Algorithm SHA256).Hash.ToLower()
+          "$hash  $file" | Set-Content -Encoding ascii release/WattWatch-windows-x86_64.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-${{ matrix.target }}
+          path: release/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ matrix.target }}
+          path: '*-smoke.json'
+
+  publish:
+    needs: desktop
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: wattwatch-version-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: portable-*
+          path: release
+          merge-multiple: true
+      - name: Publish new version only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Version exists; no release assets overwritten."
+          else
+            gh release create "$tag" release/* --target "$GITHUB_SHA" --title "WattWatch $tag" --generate-notes
+          fi

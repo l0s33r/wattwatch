@@ -1,2 +1,91 @@
-# wattwatch
-A lightweight offline desktop PC power monitor and electricity cost calculator for Windows and Linux. Sensor data, transparent estimates, local history, Russian residential tariff examples.
+<div align="center">
+
+<pre>
+              .     .       .
+       .      :     :       :
+   ___ :  _   #  _  #   _   #  ___
+  /   || |_|| # |_||#  |_|| # /   |
+      [ W A T T  /  W A T C H ]
+             observe the invisible.
+</pre>
+
+# WattWatch
+
+**Offline PC energy monitor and electricity cost calculator for Windows and Linux.**
+
+[![Desktop CI](https://github.com/l0s33r/wattwatch/actions/workflows/build.yml/badge.svg)](https://github.com/l0s33r/wattwatch/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/l0s33r/wattwatch?color=825265)](https://github.com/l0s33r/wattwatch/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
+
+[Download portable builds](https://github.com/l0s33r/wattwatch/releases/latest) · [Tariff data](docs/tariffs.md) · [Measurement notes](docs/measurement.md)
+
+</div>
+
+WattWatch is a native desktop app, not a browser dashboard. Inspect your PC, see supported sensor-reported watts, build an explicit wall-power estimate, and track how much electricity your measured or modeled energy might cost in rubles. No telemetry, background cloud requests, driver installation or administrative access.
+
+## 01 / Download
+
+- **Windows x86-64**: extract the ZIP, open `WattWatch/WattWatch.exe`.
+- **Linux x86-64**: extract the tar.gz, run `./WattWatch/WattWatch`. Built on Ubuntu 22.04; other desktop distributions with compatible glibc and X11/Tk support may work.
+- Keep the whole portable directory, including `_internal`. Verify the matching SHA-256 file before running. These builds are not code-signed.
+- To uninstall, close the app and delete the extracted directory. Optionally delete local application data: `%LOCALAPPDATA%\WattWatch` on Windows or `${XDG_DATA_HOME:-~/.local/share}/wattwatch` on Linux. This permanently deletes settings and energy history; export first.
+
+If release assets are unavailable, builds can be retrieved from successful Actions runs or built from source.
+
+## 02 / What you see
+
+| Screen | Function |
+| --- | --- |
+| Live | Sensor-reported independent domains, estimated wall watts, animated ASCII history trace, session energy and scenario costs |
+| Hardware | CPU, GPU, RAM, storage and board inventory when OS exposes fields |
+| Wall model | Manual wall-watt assumption or CPU/GPU + manually supplied RAM/storage/other watts + estimated PSU efficiency |
+| Tariffs | Source-backed Russian residential examples, effective dates, categories, consumption ranges and time zones; manual price or local JSON import |
+| History | Daily UTC domain energy, observed hours and repriced costs; CSV export, 90-day retention |
+
+The default **5.00 RUB/kWh** is intentionally a manual example, **not** a published tariff. The default whole-PC watts is unavailable until configured. Enter a wall-meter reading as a constant scenario or supply missing component assumptions explicitly.
+
+```text
+ detected sensors --------> separate domain integrals ----> SQLite interval history
+           |                                                       |
+  explicit component assumptions      local tariff catalog ---------+
+           |                                         manual price   |
+           +----------> estimated wall stream -----------------> scenario RUB
+```
+
+**Whole-PC readings are not measured wall watts.** RAPL can overlap with iGPU energy; no domain is silently added to another. Windows may expose GPU power through NVIDIA but not CPU power by default. See [measurement details](docs/measurement.md).
+
+## 03 / Launch from source
+
+Python 3.11+, Tk, and psutil. Install system Tk support if your Linux Python does not include it.
+
+```sh
+python -m venv .venv
+# Linux: source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install .
+python -m wattwatch
+```
+
+Try the interface without accessing your hardware or writing history:
+
+```sh
+python -m wattwatch --demo
+python -m wattwatch --snapshot --demo
+```
+
+`--snapshot` without `--demo` reads your available hardware once; a RAPL counter needs a second observation to estimate watts, so its first sample is unavailable. No synthetic data enters real history.
+
+## 04 / Verify
+
+```sh
+python -m unittest discover -s tests -v
+python -m wattwatch --smoke source-smoke.json
+```
+
+On display-less Linux, use `xvfb-run -a` before GUI smoke. Smoke launches the real Tk window, waits for synthetic readings and recorded intervals, drives the tariff / model / history / pause controls, verifies the results and exits. CI exercises the source and frozen portable application on Windows and Linux. Hardware-specific sensors have deterministic fixture tests, not fabricated hardware benchmarks.
+
+## 05 / Privacy and limits
+
+No account, no telemetry, no automatic online tariff refresh, no elevated privileges or drivers. Optional official source links open only after confirmation. Cost is a **flat what-if estimate**, not a household bill: tier boundaries apply to aggregate household consumption; tariff records expire; day/night rates do not switch automatically. Five cities and dated examples are a starting catalog, not exhaustive coverage of Russia.
+
+[MIT License](LICENSE) · Built by [los33r](https://github.com/l0s33r).
