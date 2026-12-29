@@ -28,6 +28,42 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth python3-tk
       - run: python -m pip install . pyinstaller==6.17.0
       - run: python -m unittest discover -s tests -v
+      - name: Build standard Python distributions
+        run: |
+          python -m pip install build
+          python -m build --outdir python-dist
+      - name: Install and test wheel in clean environment
+        shell: bash
+        run: |
+          python -m venv .wheel-test
+          if [ "$RUNNER_OS" = Windows ]; then VENV=.wheel-test/Scripts/python.exe; else VENV=.wheel-test/bin/python; fi
+          "$VENV" -m pip install python-dist/*.whl
+          "$VENV" -m pip check
+          "$VENV" -m wattwatch --version
+          "$VENV" -m wattwatch --snapshot --demo > wheel-snapshot.json
+          "$VENV" -c "import json; assert json.load(open('wheel-snapshot.json'))['simulation']"
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$VENV" -m wattwatch --smoke wheel-smoke.json; else "$VENV" -m wattwatch --smoke wheel-smoke.json; fi
+          "$VENV" -c "import json; assert json.load(open('wheel-smoke.json'))['ok']"
+      - name: Install and test source distribution in clean environment
+        shell: bash
+        run: |
+          python -m venv .sdist-test
+          if [ "$RUNNER_OS" = Windows ]; then VENV=.sdist-test/Scripts/python.exe; else VENV=.sdist-test/bin/python; fi
+          "$VENV" -m pip install python-dist/*.tar.gz
+          "$VENV" -m pip check
+          "$VENV" -m wattwatch --snapshot --demo > sdist-snapshot.json
+          "$VENV" -c "import json; assert json.load(open('sdist-snapshot.json'))['simulation']"
+      - name: Package checksums
+        if: runner.os == 'Linux'
+        run: |
+          cd python-dist
+          sha256sum *.whl *.tar.gz > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: python-distributions
+          path: python-dist/
+
       - name: GUI smoke (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a python -m wattwatch --smoke source-smoke.json
@@ -93,6 +129,10 @@ jobs:
           pattern: portable-*
           path: release
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions
+          path: release
       - name: Publish new version only
         env:
           GH_TOKEN: ${{ github.token }}

@@ -11,19 +11,43 @@
 
 # WattWatch
 
+**English** · [Русский](README.ru.md)
+
 **Offline PC energy monitor and electricity cost calculator for Windows and Linux.**
 
 [![Desktop CI](https://github.com/l0s33r/wattwatch/actions/workflows/build.yml/badge.svg)](https://github.com/l0s33r/wattwatch/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/l0s33r/wattwatch?color=825265)](https://github.com/l0s33r/wattwatch/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
-[Download portable builds](https://github.com/l0s33r/wattwatch/releases/latest) · [Tariff data](docs/tariffs.md) · [Measurement notes](docs/measurement.md)
+[Download Python packages or portable builds](https://github.com/l0s33r/wattwatch/releases/latest) · [Tariff data](docs/tariffs.md) · [Measurement notes](docs/measurement.md)
 
 </div>
 
 WattWatch is a native desktop app, not a browser dashboard. Inspect your PC, see supported sensor-reported watts, build an explicit wall-power estimate, and track how much electricity your measured or modeled energy might cost in rubles. No telemetry, background cloud requests, driver installation or administrative access.
 
-## 01 / Download
+## 01 / Install (recommended)
+
+To avoid an unsigned standalone executable, install the standard Python package from the GitHub release. No new trusted code-signing certificate is included or purchased. Do not disable SmartScreen or quarantine.
+
+Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). On Linux install your distribution's Tk package (e.g. `python3-tk` on Debian/Ubuntu). Create a dedicated virtual environment:
+
+**Windows (PowerShell or cmd):**
+```powershell
+py -3 -m venv wattwatch-env
+.\wattwatch-env\Scripts\python.exe -m pip install https://github.com/l0s33r/wattwatch/releases/download/v0.2.0/wattwatch-0.2.0-py3-none-any.whl
+.\wattwatch-env\Scripts\python.exe -m wattwatch
+```
+
+**Linux:**
+```sh
+python3 -m venv wattwatch-env
+./wattwatch-env/bin/python -m pip install https://github.com/l0s33r/wattwatch/releases/download/v0.2.0/wattwatch-0.2.0-py3-none-any.whl
+./wattwatch-env/bin/python -m wattwatch
+```
+
+Use the same final command for subsequent launches. Download `SHA256SUMS.txt` and compare against the wheel and source archive if you need integrity verification. Standard Python and its dependencies may require Internet access during installation; WattWatch itself is offline. This project is not published to PyPI. OS and security-product warnings cannot be universally guaranteed absent.
+
+### Optional portable download
 
 - **Windows x86-64**: extract the ZIP, open `WattWatch/WattWatch.exe`.
 - **Linux x86-64**: extract the tar.gz, run `./WattWatch/WattWatch`. Built on Ubuntu 22.04; other desktop distributions with compatible glibc and X11/Tk support may work.
