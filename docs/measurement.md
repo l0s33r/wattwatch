@@ -33,5 +33,14 @@ Cost is energy in kWh × selected flat RUB/kWh. It reprices observed intervals,
 not historical invoices. No missing periods are inferred. The app retains
 90 days of intervals (prunes at launch). Daily view shows last 30 days;
 export includes all retained intervals. Active monitoring saves intervals;
-closed/paused application records none. Local database omits serial
-numbers and hostname. An OS advisory lock prevents parallel real-history app instances. Demo instances are isolated.
+closed/paused application records none. New NVIDIA stream IDs use PCI bus addresses rather than hardware UUIDs;
+pre-0.3 history is migrated to numbered legacy streams (old exported copies
+are unaffected). Local database omits serial numbers and hostname. An OS advisory lock prevents parallel real-history app instances. Demo instances are isolated.
+
+
+The Live view reports time-weighted session mean wall-model watts only over
+intervals with valid wall estimates. Budget applies an explicit repeating
+schedule (active, idle, off/sleep hours and watts) over 1–366 days; off hours
+are the remainder of 24. The displayed result is a forecast scenario, not a
+measurement. A user can copy the observed estimate into the active input
+before recalculating.

@@ -1,6 +1,6 @@
 # Russian residential tariff catalog
 
-Verified on 2026-12-28. Records are deliberately partial. They are dated,
+Catalog checked on 2026-12-28; Saratov 2027 examples checked on 2027-01-01. Records are deliberately partial. They are dated,
 category-specific and flat marginal rate scenarios, not a billing calculator.
 Every record includes city, region, provider/scope, residential category,
 household tier, meter zone, inclusive start/end dates, price (RUB/kWh incl.
@@ -23,9 +23,18 @@ for the included non-heating categories: ≤1200 kWh. Special households
 exceptions) may have different rates and boundaries. Read the order and
 your bill before selecting. No assumption about your provider or meter.
 
-Moscow 2027 is included as a future record until 1 January. No verified 2027
-record for the other included cities has been added; expiration makes
-that explicit rather than silently extrapolating. The app does not make
+Moscow 2027 examples were already included. Saratov's 2027 single-rate
+examples cover an ordinary urban apartment (no electric heating) including
+standard and electric-stove categories, all three household tiers and both
+half-years. Source: [regional tariff committee explanation, published by
+Region 64 on 30 Dec 2026](https://sarnovosti.ru/articles/s-1-yanvarya-v-saratovskoy-oblasti-izmenyatsya-tarify-na-elektroenergiyu/);
+[official order 414 dated 24 Dec 2026](https://g-64.ru/docs/komitet-gosudarstvennogo-regulirovaniya-tarifov-oblasti/postanovlenie-komiteta-gosudarstvennogo-regulirovaniya-tarifov-saratovskoy-oblasti-ot-24-dekabrya-2026-goda-414/)
+is listed by the official regional publisher. The catalog rates use the
+published committee explanation; the full scanned appendix was not accessible.
+For these apartments the 2027 limits are 1,200 and 3,300 kWh/month (not the
+2026 limits); detached/electrically heated homes have other boundaries.
+No verified 2027 record for Kazan, Novosibirsk or Saint Petersburg has been
+added; expiration makes that explicit rather than silently extrapolating. The app does not make
 network requests to verify or refresh imported data.
 
 ## Updating / importing

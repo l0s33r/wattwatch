@@ -43,16 +43,16 @@ def run(command, timeout=3):
 def nvidia_rows(raw, stamp):
     result = []
     for row in csv.reader(io.StringIO(raw)):
-        if len(row) != 4:
+        if len(row) != 3:
             continue
-        pci, uuid, name, value = [v.strip() for v in row]
-        if not uuid or not name:
+        pci, name, value = [v.strip() for v in row]
+        if not pci or not name:
             continue
         try:
             watts = float(value)
         except ValueError:
             watts = None
-        result.append(Reading("nv:" + uuid, name, "GPU", "NVIDIA nvidia-smi", stamp,
+        result.append(Reading("nv:" + pci.lower(), name, "GPU", "NVIDIA nvidia-smi", stamp,
                               watts if valid(watts) else None))
     return result
 
@@ -75,11 +75,11 @@ class Sensors:
         if not nv and self.system == "Windows":
             fixed = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "NVIDIA Corporation/NVSMI/nvidia-smi.exe"
             nv = str(fixed) if fixed.is_file() else None
-        raw = self.runner([nv, "--query-gpu=pci.bus_id,uuid,name,power.draw",
+        raw = self.runner([nv, "--query-gpu=pci.bus_id,name,power.draw",
                            "--format=csv,noheader,nounits"]) if nv else ""
         stamp = self.clock()
         readings += nvidia_rows(raw, stamp)
-        seen = {pci_tail(row[0]) for row in csv.reader(io.StringIO(raw)) if len(row) == 4}
+        seen = {pci_tail(row[0]) for row in csv.reader(io.StringIO(raw)) if len(row) == 3}
         if self.system == "Linux":
             readings += self.rapl(stamp)
             readings += self.amd(stamp, seen)
