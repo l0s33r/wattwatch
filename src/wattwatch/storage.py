@@ -38,6 +38,7 @@ class History:
             prepare(path.parent)
         self.db = sqlite3.connect(str(path) if path else ":memory:", timeout=1)
         self.db.execute("PRAGMA busy_timeout=1000")
+        self.db.execute("PRAGMA secure_delete=ON")
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS intervals (
                 end_utc TEXT NOT NULL, stream TEXT NOT NULL, label TEXT NOT NULL,
@@ -47,6 +48,18 @@ class History:
             CREATE INDEX IF NOT EXISTS by_stream ON intervals(stream);
         """)
         self.db.commit()
+        # Replace legacy hardware UUIDs stored before 0.3.0 without removing measurements.
+        with self.db:
+            legacy = self.db.execute("SELECT DISTINCT stream FROM intervals WHERE stream LIKE 'nv:GPU-%' OR stream LIKE 'nv:MIG-%' ORDER BY stream").fetchall()
+            used = {key for (key,) in self.db.execute("SELECT DISTINCT stream FROM intervals WHERE stream LIKE 'nv:legacy-%'")}
+            next_id = 1
+            for (key,) in legacy:
+                while f"nv:legacy-{next_id}" in used:
+                    next_id += 1
+                replacement = f"nv:legacy-{next_id}"
+                self.db.execute("UPDATE intervals SET stream=? WHERE stream=?", (replacement, key))
+                used.add(replacement)
+                next_id += 1
 
     def record(self, intervals, end=None):
         end = (end or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()

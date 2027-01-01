@@ -1,5 +1,5 @@
 """Independent energy streams; unavailable and estimated values stay distinct."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isfinite
 
 MAX_GAP = 12.0
@@ -61,9 +61,8 @@ class Integrator:
             old = self.prev.get(r.key)
             fresh[r.key] = r
             if r.counter_j is not None:
-                from dataclasses import replace
                 r = replace(r, watts=None)
-            if old and (old.source, old.kind) == (r.source, r.kind):
+            if old and (old.source, old.kind, old.group) == (r.source, r.kind, r.group):
                 dt = r.time - old.time
                 if 0 < dt <= MAX_GAP:
                     joules = None
@@ -131,3 +130,45 @@ class Model:
                     return None
                 total += i.joules * seconds / i.seconds
         return total / (self.efficiency / 100)
+
+
+@dataclass(frozen=True)
+class DailyPlan:
+    """A repeatable, explicit load schedule, not a usage prediction."""
+
+    active_watts: float
+    active_hours: float
+    idle_watts: float
+    idle_hours: float
+    off_watts: float = 0
+    days: int = 30
+
+    def __post_init__(self):
+        for watts in (self.active_watts, self.idle_watts, self.off_watts):
+            if not valid(watts):
+                raise ValueError("Watts must be finite and between 0 and 10,000")
+        if not valid(self.active_hours, 24) or not valid(self.idle_hours, 24):
+            raise ValueError("Hours must be finite and between 0 and 24")
+        if self.active_hours + self.idle_hours > 24:
+            raise ValueError("Active + idle hours cannot exceed 24")
+        if type(self.days) is not int or not 1 <= self.days <= 366:
+            raise ValueError("Days must be a whole number from 1 to 366")
+
+    @property
+    def off_hours(self):
+        return 24 - self.active_hours - self.idle_hours
+
+    @property
+    def daily_kwh(self):
+        return (self.active_watts * self.active_hours +
+                self.idle_watts * self.idle_hours +
+                self.off_watts * self.off_hours) / 1000
+
+    def project(self, rate=None):
+        if rate is not None and not valid(rate, 1000):
+            raise ValueError("Rate must be finite and between 0 and 1,000 RUB/kWh")
+        total = self.daily_kwh * self.days
+        return {"daily_kwh": self.daily_kwh, "period_kwh": total,
+                "daily_rub": self.daily_kwh * rate if rate is not None else None,
+                "period_rub": total * rate if rate is not None else None,
+                "off_hours": self.off_hours, "days": self.days}

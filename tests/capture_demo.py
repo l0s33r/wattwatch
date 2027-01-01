@@ -17,6 +17,10 @@ def capture():
         assert app.session_kwh > 0 and app.readings
         x, y = root.winfo_rootx(), root.winfo_rooty()
         ImageGrab.grab(bbox=(x, y, x + root.winfo_width(), y + root.winfo_height())).save("demo-linux.png")
+        app.tabs.select(app.planpage)
+        root.update()
+        assert app.budget_result.get()
+        ImageGrab.grab(bbox=(x, y, x + root.winfo_width(), y + root.winfo_height())).save("demo-budget-linux.png")
         success = True
     finally:
         app.close()

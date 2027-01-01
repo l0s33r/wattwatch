@@ -11,7 +11,7 @@ from collections import deque
 from dataclasses import asdict
 
 from . import __version__
-from .energy import Integrator, Model, Interval, valid
+from .energy import DailyPlan, Integrator, Model, Interval, valid
 from .sensors import Sensors, DemoSensors, inventory
 from .storage import History, InstanceLock, local_dir, atomic_text
 from .tariffs import bundled, imported, dump
@@ -56,6 +56,8 @@ class Window:
         self.readings = []
         self.trace = deque(maxlen=80)
         self.session_kwh = 0.0
+        self.session_seconds = 0.0
+        self.plan = DailyPlan(180, 6, 65, 4, 0, 30)
         self.started = time.monotonic()
         self.phase = 0
         self._load_settings()
@@ -87,6 +89,11 @@ class Window:
                 self.rate = settings["rate"]
                 self.rate_name = "Saved manual scenario"
             self.animate.set(settings.get("animate") is not False)
+            try:
+                if isinstance(settings.get("plan"), dict):
+                    self.plan = DailyPlan(**settings["plan"])
+            except (ValueError, TypeError):
+                pass
             raw = settings.get("model", {})
             if isinstance(raw, dict):
                 values = {}
@@ -117,7 +124,7 @@ class Window:
         try:
             atomic_text(self.data_dir / "settings.json", json.dumps({"rate":self.rate,
                 "tariff_id":self.selected_rate.id if self.selected_rate else None,
-                "animate":self.animate.get(),"model":asdict(self.model)},indent=2))
+                "animate":self.animate.get(),"model":asdict(self.model),"plan":asdict(self.plan)},indent=2))
         except OSError as e:
             self.status.set("Could not save settings: " + str(e))
 
@@ -160,8 +167,9 @@ class Window:
         self.modelpage=ttk.Frame(self.tabs,padding=12)
         self.pricing=ttk.Frame(self.tabs,padding=12)
         self.logpage=ttk.Frame(self.tabs,padding=12)
+        self.planpage=ttk.Frame(self.tabs,padding=12)
         for page,label in ((self.overview,"01  Live"),(self.hardware,"02  Hardware"),(self.modelpage,"03  Wall model"),
-                           (self.pricing,"04  Tariffs"),(self.logpage,"05  History")):
+                           (self.pricing,"04  Tariffs"),(self.logpage,"05  History"),(self.planpage,"06  Budget")):
             self.tabs.add(page,text=label,underline=0)
         self.status=tk.StringVar(value="Starting sensor discovery…")
         ttk.Label(outer,textvariable=self.status,style="Muted.TLabel").pack(fill="x",pady=(10,0))
@@ -170,6 +178,7 @@ class Window:
         self._model()
         self._pricing()
         self._history()
+        self._budget()
 
     def _table(self, frame, cols, widths, height):
         wrap=ttk.Frame(frame)
@@ -198,6 +207,8 @@ class Window:
         stack=ttk.Frame(top);stack.pack(side="left",fill="x")
         ttk.Label(stack,textvariable=self.hero_caption).pack(anchor="w")
         ttk.Label(stack,textvariable=self.cost,style="Muted.TLabel").pack(anchor="w")
+        self.observed=tk.StringVar(value="Observed wall model: waiting for samples")
+        ttk.Label(stack,textvariable=self.observed,style="Muted.TLabel").pack(anchor="w")
         self.pause_btn=ttk.Button(top,text="Pause",command=self.pause);self.pause_btn.pack(side="right")
         ttk.Checkbutton(top,text="Motion",variable=self.animate,command=self._save).pack(side="right",padx=8)
         self.canvas=tk.Canvas(frame,bg=PANEL,height=158,highlightthickness=1,highlightbackground=SUBTLE)
@@ -265,6 +276,61 @@ class Window:
         ttk.Label(page,text="Each interval is stored independently. Never sum sensor rows with a wall-model row.\nCosts reprice recorded energy at the selected flat scenario; gaps are excluded. Raw history is retained 90 days.",style="Muted.TLabel",wraplength=760).pack(anchor="w",pady=8)
         self.tabs.bind("<<NotebookTabChanged>>",lambda e:self.refresh_history() if self.tabs.select()==str(self.logpage) else None)
 
+    def _budget(self):
+        page=self.planpage
+        ttk.Label(page,text="Electricity budget  /  plan your usage",font=("TkDefaultFont",16,"bold")).pack(anchor="w")
+        ttk.Label(page,text="Compare a daily schedule with your chosen flat rate. All powers below are independent manual wall-power assumptions, not hardware readings.",wraplength=770,style="Muted.TLabel").pack(anchor="w",pady=(5,12))
+        form=ttk.Frame(page);form.pack(fill="x")
+        self.plan_vars={}
+        options=(("active_watts","Active / work or gaming (W)"),("active_hours","Active hours per day"),
+                 ("idle_watts","Idle / light use (W)"),("idle_hours","Idle hours per day"),
+                 ("off_watts","Sleep or powered-off (W)"),("days","Number of days (1–366)"))
+        for row,(key,label) in enumerate(options):
+            ttk.Label(form,text=label).grid(row=row,column=0,sticky="w",padx=(0,24),pady=4)
+            self.plan_vars[key]=tk.StringVar(value=str(getattr(self.plan,key)))
+            entry=ttk.Entry(form,textvariable=self.plan_vars[key],width=14)
+            entry.grid(row=row,column=1,sticky="w")
+            entry.bind("<Return>",lambda e:self.apply_plan())
+        controls=ttk.Frame(page);controls.pack(fill="x",pady=10)
+        ttk.Button(controls,text="Calculate & save",command=self.apply_plan).pack(side="left")
+        ttk.Button(controls,text="Use observed wall-model average",command=self.use_observed).pack(side="left",padx=8)
+        self.budget_result=tk.StringVar()
+        ttk.Label(page,textvariable=self.budget_result,style="Hero.TLabel",wraplength=760,
+                  font=("TkFixedFont",18,"bold")).pack(anchor="w",pady=(8,4))
+        self.budget_summary=tk.StringVar()
+        ttk.Label(page,textvariable=self.budget_summary,style="Muted.TLabel",wraplength=760,justify="left").pack(anchor="w")
+        self.refresh_budget()
+
+    def apply_plan(self):
+        try:
+            values={k: float(v.get().strip().replace(",", ".")) for k,v in self.plan_vars.items() if k!="days"}
+            values["days"]=int(self.plan_vars["days"].get().strip())
+            self.plan=DailyPlan(**values)
+        except ValueError as error:
+            messagebox.showerror("Budget",str(error),parent=self.root)
+            return
+        self.refresh_budget();self._save()
+
+    def use_observed(self):
+        if not self.session_seconds:
+            messagebox.showinfo("Budget","Configure the wall model and collect samples first.",parent=self.root)
+            return
+        average=self.session_kwh*3600000/self.session_seconds
+        self.plan_vars["active_watts"].set(f"{average:.2f}")
+        self.status.set("Observed wall-model average copied to active watts; calculate to apply")
+
+    def refresh_budget(self):
+        if not hasattr(self,"budget_result"):
+            return
+        result=self.plan.project(self._price())
+        self.budget_result.set(f"{result['period_kwh']:.2f} kWh  /  {result['days']} days"+
+                               ("" if result["period_rub"] is None else f"  |  {result['period_rub']:.2f} RUB"))
+        rate=self._price()
+        self.budget_summary.set(f"{result['daily_kwh']:.3f} kWh/day  •  {result['off_hours']:.1f} h/day sleep/off  •  "+
+                                ("No active cost scenario" if rate is None else
+                                 f"{result['daily_rub']:.2f} RUB/day at {rate:.2f} RUB/kWh")+
+                                "\nRepeat the entered schedule every day; not a prediction or household bill.")
+
     def _worker(self):
         sensor=DemoSensors() if self.demo else Sensors()
         try:
@@ -314,6 +380,7 @@ class Window:
             joules=self.model.energy(intervals,self.readings,sec)
             if joules is not None:
                 self.session_kwh+=joules/3600000
+                self.session_seconds+=sec
                 intervals.append(Interval("wall:manual" if self.model.wall is not None else "wall:model",
                     "Wall assumption" if self.model.wall is not None else "Wall model",
                     "simulation" if self.demo else "estimate",sec,joules))
@@ -331,6 +398,8 @@ class Window:
         self.cost.set(f"Session wall energy: {self.session_kwh:.6f} kWh  |  "
                       + ("rate unavailable" if price is None else f"{self.session_kwh*price:.4f} RUB @ {price:.2f}/kWh")
                       + ("" if estimate is None or price is None else f"  |  {estimate*price/1000:.3f} RUB/h"))
+        self.observed.set("Observed wall model: waiting for samples" if not self.session_seconds else
+                          f"Observed: {self.session_seconds / 60:.1f} min  |  mean {self.session_kwh*3600000/self.session_seconds:.1f} W")
         self.sensors_table.delete(*self.sensors_table.get_children())
         for r in self.readings:
             self.sensors_table.insert("","end",values=(r.label,"—" if r.watts is None else f"{r.watts:.1f} W",
@@ -401,6 +470,8 @@ class Window:
         self.engine.reset();self.last=None
         self.trace.append(None)
         self.session_kwh=0
+        self.session_seconds=0
+        self.observed.set("Observed wall model: waiting for samples")
         self._save()
         self.status.set("Model applied — new session estimate; history retained")
 
@@ -412,6 +483,7 @@ class Window:
     def _refresh_rate(self):
         self.rate_summary.set("Current scenario: "+self.rate_name+
                               ("  /  no active rate — select or enter manually" if self._price() is None else f"  /  {self._price():.2f} RUB/kWh"))
+        self.refresh_budget()
 
     def apply_manual(self):
         try:
@@ -512,11 +584,17 @@ class Window:
             self.tabs.select(self.modelpage)
             self.model_vars["wall"].set("150");self.apply_model()
             assert self.model.wall==150
+            self.tabs.select(self.planpage)
+            self.plan_vars["active_watts"].set("200");self.plan_vars["active_hours"].set("8")
+            self.plan_vars["idle_watts"].set("40");self.plan_vars["idle_hours"].set("2")
+            self.plan_vars["off_watts"].set("0");self.plan_vars["days"].set("30")
+            self.apply_plan();assert abs(self.plan.project(self._price())["period_rub"]-365.4)<1e-6
+            assert "50.40 kWh" in self.budget_result.get()
             self.tabs.select(self.logpage);self.refresh_history()
             assert self.history_table.get_children()
             self.pause();assert not self.running;self.pause();assert self.running
             assert not self.errors,self.errors
-            data={"ok":True,"demo_data_only":True,"tabs":5,"history_rows":len(self.history_table.get_children()),"rate":self._price()}
+            data={"ok":True,"demo_data_only":True,"tabs":6,"history_rows":len(self.history_table.get_children()),"rate":self._price()}
         except Exception as e:
             self.exit_code=1;data={"ok":False,"error":repr(e),"callbacks":self.errors}
         Path(self.smoke_output).write_text(json.dumps(data,indent=2),encoding="utf-8")

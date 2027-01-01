@@ -30,11 +30,12 @@ class SensorTests(unittest.TestCase):
             self.assertFalse(Sensors(sysroot=root).amd(2,{"device"}))
 
     def test_nvidia_quoted_name_and_invalid_power(self):
-        rows=nvidia_rows('00000000:01:00.0,GPU-123,"GPU, name",103.25\n0000:02:00.0,GPU-456,other,N/A\ninvalid\n',5)
+        rows=nvidia_rows('00000000:01:00.0,"GPU, name",103.25\n0000:02:00.0,other,N/A\ninvalid\n',5)
         self.assertEqual(rows[0].label,"GPU, name")
+        self.assertEqual(rows[0].key,"nv:00000000:01:00.0")
         self.assertEqual(rows[0].watts,103.25)
         self.assertIsNone(rows[1].watts)
-        self.assertIsNone(nvidia_rows("bus,key,name,nan",1)[0].watts)
+        self.assertIsNone(nvidia_rows("bus,name,nan",1)[0].watts)
 
     def test_windows_inventory_fixture(self):
         self.assertEqual(windows_inventory('{"CPU":["Core X"],"GPU":"Adapter Y","Storage":["Disk Z"],"Motherboard":["Board"]}'),

@@ -40,6 +40,9 @@ jobs:
           "$VENV" -m pip install python-dist/*.whl
           "$VENV" -m pip check
           "$VENV" -m wattwatch --version
+          "$VENV" -m wattwatch --plan 200 8 40 2 0 30 --rate 7.25 > wheel-plan.json
+          "$VENV" -c "import json; assert abs(json.load(open('wheel-plan.json'))['period_rub']-365.4)<1e-6"
+          if [ "$RUNNER_OS" = Windows ]; then .wheel-test/Scripts/wattwatch.exe --version; else .wheel-test/bin/wattwatch --version; fi
           "$VENV" -m wattwatch --snapshot --demo > wheel-snapshot.json
           "$VENV" -c "import json; assert json.load(open('wheel-snapshot.json'))['simulation']"
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$VENV" -m wattwatch --smoke wheel-smoke.json; else "$VENV" -m wattwatch --smoke wheel-smoke.json; fi
@@ -53,6 +56,17 @@ jobs:
           "$VENV" -m pip check
           "$VENV" -m wattwatch --snapshot --demo > sdist-snapshot.json
           "$VENV" -c "import json; assert json.load(open('sdist-snapshot.json'))['simulation']"
+      - name: Install with pipx (one-command user path)
+        shell: bash
+        env:
+          PIPX_HOME: ${{ runner.temp }}/wattwatch-pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/wattwatch-bin
+        run: |
+          python -m pip install pipx
+          python -m pipx install python-dist/*.whl
+          python -c "import os, subprocess; from pathlib import Path; p=Path(os.environ['PIPX_BIN_DIR'])/('wattwatch.exe' if os.name=='nt' else 'wattwatch'); subprocess.run([str(p),'--version'],check=True); open('pipx-snapshot.json','w').write(subprocess.check_output([str(p),'--snapshot','--demo'],text=True))"
+          python -c "import json; assert json.load(open('pipx-snapshot.json'))['simulation']"
+          python -m pipx uninstall wattwatch
       - name: Package checksums
         if: runner.os == 'Linux'
         run: |
@@ -95,7 +109,7 @@ jobs:
           mkdir -p release
           tar -czf release/WattWatch-linux-x86_64.tar.gz -C dist WattWatch
           (cd release && sha256sum WattWatch-linux-x86_64.tar.gz > WattWatch-linux-x86_64.sha256)
-          cp demo-linux.png release/
+          cp demo-linux.png demo-budget-linux.png release/
       - name: Package Windows
         if: runner.os == 'Windows'
         run: |
@@ -105,6 +119,21 @@ jobs:
           $file = 'WattWatch-windows-x86_64.zip'
           $hash = (Get-FileHash ("release/" + $file) -Algorithm SHA256).Hash.ToLower()
           "$hash  $file" | Set-Content -Encoding ascii release/WattWatch-windows-x86_64.sha256
+      - name: Verify extracted Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          mkdir clean-portable
+          tar -xf release/WattWatch-linux-x86_64.tar.gz -C clean-portable
+          xvfb-run -a clean-portable/WattWatch/WattWatch --smoke portable-smoke.json
+          python -c "import json; assert json.load(open('portable-smoke.json'))['ok']"
+      - name: Verify extracted Windows archive
+        if: runner.os == 'Windows'
+        run: |
+          Expand-Archive release/WattWatch-windows-x86_64.zip clean-portable
+          $p = Start-Process -FilePath "clean-portable/WattWatch/WattWatch.exe" -ArgumentList "--smoke","portable-smoke.json" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Portable smoke timeout" }
+          if ($p.ExitCode -ne 0) { throw "Portable smoke failed: $($p.ExitCode)" }
+          python -c "import json; assert json.load(open('portable-smoke.json'))['ok']"
       - uses: actions/upload-artifact@v4
         with:
           name: portable-${{ matrix.target }}

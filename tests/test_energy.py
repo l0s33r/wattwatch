@@ -1,5 +1,5 @@
 import unittest
-from wattwatch.energy import Reading, Integrator, Model, Interval, counter_delta
+from wattwatch.energy import Reading, Integrator, Model, Interval, counter_delta, DailyPlan
 
 
 def gauge(t,w,key="g",group="GPU",source="fixture"):
@@ -52,3 +52,23 @@ class EnergyTests(unittest.TestCase):
     def test_reset_does_not_bridge(self):
         e=Integrator();e.update([gauge(0,100)]);e.reset()
         self.assertFalse(e.update([gauge(2,100)])[1])
+
+
+class BudgetTests(unittest.TestCase):
+    def test_schedule_and_cost(self):
+        plan = DailyPlan(200, 8, 40, 2, 0, 30)
+        self.assertEqual(plan.off_hours, 14)
+        out = plan.project(7.25)
+        self.assertAlmostEqual(out["daily_kwh"], 1.68)
+        self.assertAlmostEqual(out["period_kwh"], 50.4)
+        self.assertAlmostEqual(out["period_rub"], 365.4)
+        self.assertIsNone(plan.project()["period_rub"])
+
+    def test_invalid_schedules(self):
+        for args in ((200, 21, 40, 4), (float("nan"), 1, 1, 1),
+                     (100, -1, 50, 2), (100, 1, 50, 1, 0, 0),
+                     (100, 1, 50, 1, 0, 2.5), (100, 1, 50, 1, -1)):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                DailyPlan(*args)
+        with self.assertRaises(ValueError):
+            DailyPlan(100, 1, 50, 1).project(-1)

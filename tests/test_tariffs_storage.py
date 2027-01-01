@@ -20,6 +20,10 @@ class TariffTests(unittest.TestCase):
         m=next(r for r in rows if r.city=="Moscow" and r.start=="2027-01-01")
         self.assertEqual(m.status(date(2026,12,28)),"FUTURE")
         self.assertEqual(m.status(date(2027,1,1)),"ACTIVE")
+        fresh=[r for r in rows if r.city=="Saratov" and r.status(date(2027,1,1))=="ACTIVE"]
+        self.assertEqual(len(fresh),6)
+        self.assertIn(6.03,{r.price for r in fresh})
+        self.assertTrue(all(r.zone=="Single-rate" for r in fresh))
         self.assertEqual(decode(dump(rows)),rows)
 
     def test_invalid_catalog(self):
@@ -33,6 +37,19 @@ class TariffTests(unittest.TestCase):
 
 
 class HistoryTests(unittest.TestCase):
+    def test_legacy_gpu_identifier_scrub(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/"history.db"
+            h=History(path)
+            h.record([Interval("nv:GPU-unique-a","GPU 1","sensor",2,20),
+                      Interval("nv:GPU-unique-b","GPU 2","sensor",2,30)])
+            h.close()
+            h=History(path)
+            rows=h.totals()
+            self.assertEqual({row[0] for row in rows},{"nv:legacy-1","nv:legacy-2"})
+            self.assertAlmostEqual(sum(row[-1] for row in rows),50/3600000)
+            h.close()
+
     def test_history_persistence_repricing_and_export(self):
         with tempfile.TemporaryDirectory() as temp:
             db=Path(temp)/"data"/"test.db"
